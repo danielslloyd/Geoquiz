@@ -3307,6 +3307,16 @@ function drawCountries() {
             shapeUnfold.layer = countriesGroup.append('path').attr('class', 'country shape-target shape-unfold');
             drawShapeUnfold(shapeUnfold.points);
         }
+    } else if (mc && mc.countryShapeIdMode && gameState.shapeIdTarget &&
+               countriesGroup.select('path.shape-target').empty()) {
+        // The plain outline needs the same rescue. The lakes arrive after the first map and
+        // `reloadWorldDetail` empties the group to redraw it, which on a first visit left the
+        // round asking about a silhouette that was no longer there.
+        const target = gameState.shapeIdTarget;
+        countriesGroup.append('path')
+            .datum(target)
+            .attr('class', 'country shape-target' + (isRiverFeature(target) ? ' shape-line' : ''))
+            .attr('d', path(target));
     }
 
     if (!(mc && mc.countryShapeIdMode)) {
@@ -4243,7 +4253,8 @@ function buildExplorePanel() {
         '</select></label>' +
         '<button id="explore-reset" class="explore-reset" title="Back to the opening view" ' +
         'disabled>Reset view</button>' +
-        '<div class="explore-hint">Drag to turn · right-drag to move the centre</div>';
+        '<div class="explore-hint">Drag to turn · ' +
+        (TOUCH_FIRST ? 'pinch to zoom' : 'right-drag to move the centre') + '</div>';
     host.appendChild(box);
     const reset = document.getElementById('explore-reset');
     if (reset) reset.addEventListener('click', resetExploreView);
@@ -5153,7 +5164,7 @@ function renderLocationQuestion() {
 
     if (modeConfig.useWorldQuizLayout) {
         // For World Quiz Layout, show location prompt in question bar
-        document.getElementById('world-quiz-current-question').innerHTML = `Click the globe to find: <strong>${gameState.targetCountry}</strong>`;
+        document.getElementById('world-quiz-current-question').innerHTML = `${CLICK_WORD} the globe to find: <strong>${gameState.targetCountry}</strong>`;
         document.getElementById('flag-question-text').innerHTML = '';
         document.getElementById('flag-choice-container').style.display = 'none';
         document.getElementById('flag-display-side').style.display = 'none';
@@ -5968,7 +5979,7 @@ function handleCapitalsRaceSubmit() {
 function renderFreeExploreMode() {
     gameState.questionType = 'free-explore';
 
-    document.getElementById('question-text').innerHTML = `<strong>Explore the Globe</strong><br><span style="font-size:0.8em;color:#888;">Click any country to see details</span>`;
+    document.getElementById('question-text').innerHTML = `<strong>Explore the Globe</strong><br><span style="font-size:0.8em;color:#888;">${CLICK_WORD} any country to see details</span>`;
     document.getElementById('flag-display').style.display = 'none';
     document.getElementById('multiple-choice-container').classList.add('hidden');
 
@@ -6047,7 +6058,7 @@ function buildPlacesPanel() {
     const label = QUIZ_MODES['places-been'].itemLabel || 'place';
     panel.innerHTML = `
         <h2 class="places-title">Places I've Been</h2>
-        <p class="places-hint">Click a ${label} to mark it. Each click cycles
+        <p class="places-hint">${CLICK_WORD} a ${label} to mark it. Each ${CLICK_WORD.toLowerCase()} cycles
             <strong>Visited → Lived → Passed through → clear</strong>.</p>
         <div class="places-lists" id="places-lists"></div>
         <label class="places-msg-label">Add a message to your map
@@ -6145,7 +6156,7 @@ function refreshPlacesPanel() {
                 <span class="places-cat-name">${meta.label}</span>
                 <span class="places-count">${names.length}</span>
             </div>
-            <div class="places-chips">${chips || '<span class="places-empty">None yet — drag chips here or click the map</span>'}</div>
+            <div class="places-chips">${chips || '<span class="places-empty">None yet — drag chips here or ' + CLICK_WORD.toLowerCase() + ' the map</span>'}</div>
         </div>`;
     }).join('');
 }
@@ -7029,7 +7040,7 @@ function renderCountryShapeIdQuestion() {
         // than the thing you are looking at, and this board has nothing else on it to click.
         document.getElementById('question-text').innerHTML +=
             ` <span class="shape-step-wrap"><span class="shape-step-read">Points: ` +
-            `<span id="shape-detail-read">3</span> — <span id="shape-step-hint">click the map for more</span>` +
+            `<span id="shape-detail-read">3</span> — <span id="shape-step-hint">${CLICK_WORD.toLowerCase()} the map for more</span>` +
             `</span></span>`;
         if (svg) svg.on('click.shapestep', (event) => { if (!svgClickDragged(event)) stepShapeUnfold(); });
         syncShapeUnfoldReadout();
@@ -8508,6 +8519,88 @@ function routeMode(mode, start) {
     (start || startGameWithMode)(mode);
 }
 
+// ==================== PHONE CHROME ====================
+// A finger taps, a mouse clicks, and only one of them has a right button.
+const TOUCH_FIRST = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+const CLICK_WORD = TOUCH_FIRST ? 'Tap' : 'Click';
+
+// The two menus a phone has instead of a row of icons and a row of buttons. Both are always
+// built and wired; the stylesheet alone decides whether they are on screen, so turning a phone
+// or resizing a window needs nothing from here.
+function setupPhoneChrome(switchToMode) {
+    const menuBtn = document.getElementById('menu-btn');
+    const menu = document.getElementById('phone-menu');
+    const moreBtn = document.getElementById('controls-more');
+    const extra = document.getElementById('controls-extra');
+    const controls = document.getElementById('controls');
+    if (!menuBtn || !menu || !moreBtn || !extra || !controls) return;
+
+    const openMenu = yes => {
+        menu.classList.toggle('hidden', !yes);
+        menuBtn.setAttribute('aria-expanded', String(yes));
+    };
+    const openMore = yes => {
+        extra.classList.toggle('open', yes);
+        moreBtn.setAttribute('aria-expanded', String(yes));
+    };
+
+    // The same list the landing grid is drawn from, so a mode cannot be in one and not the other.
+    const row = (attr, icon, name) => `<button type="button" class="phone-menu-item" ${attr}>` +
+        `<span class="material-symbols-outlined">${icon}</span><span>${name}</span></button>`;
+    menu.innerHTML = row('data-home', 'home', 'Home') +
+        LANDING_TILES.map(([mode, icon, name]) => row(`data-mode="${mode}"`, icon, name)).join('') +
+        '<div class="phone-menu-rule"></div>' +
+        row('data-tool="theme-toggle"', 'palette', 'Colours') +
+        row('data-tool="settings-btn"', 'tune', 'Settings') +
+        row('data-tool="debug-validity-toggle"', 'bug_report', 'Debug');
+    menu.addEventListener('click', e => {
+        e.stopPropagation();
+        const item = e.target.closest('.phone-menu-item');
+        if (!item) return;
+        openMenu(false);
+        if (item.dataset.tool) document.getElementById(item.dataset.tool).click();
+        else if (item.dataset.mode) routeMode(item.dataset.mode, switchToMode);
+        else goHome();
+    });
+    menuBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        document.body.click();      // whatever else is open closes on a click elsewhere
+        openMenu(menu.classList.contains('hidden'));
+    });
+    moreBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        const yes = !extra.classList.contains('open');
+        document.body.click();
+        openMore(yes);
+    });
+    // A toggle leaves the menu up, since you may want to press it again; Restart and Share are done.
+    extra.addEventListener('click', e => {
+        if (!e.target.closest('#restart-btn, #share-btn')) e.stopPropagation();
+    });
+    document.addEventListener('click', () => { openMenu(false); openMore(false); });
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') { openMenu(false); openMore(false); }
+    });
+
+    // Restart belongs in the menu while there is a move to make, and in the bar when it is the
+    // only thing left to press — which is every mode that relabels it "Exit". Some thirty places
+    // show and hide these buttons, so this watches the result rather than asking each of them.
+    // On a desktop the wrapper is `display: contents`, and both homes are the same place.
+    const restart = document.getElementById('restart-btn');
+    const shown = el => el && el.style.display !== 'none';
+    const place = () => {
+        const busy = ['next-btn', 'give-up-btn', 'submit-order-btn']
+            .some(id => shown(document.getElementById(id)));
+        const home = busy ? extra : controls;
+        if (restart.parentNode !== home) {
+            if (busy) extra.prepend(restart); else controls.insertBefore(restart, extra);
+        }
+    };
+    new MutationObserver(place).observe(controls,
+        { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] });
+    place();
+}
+
 // Event listeners
 function setupEventListeners() {
     // The landing tiles are wired by `renderLandingGrid`, which builds them — there is nothing
@@ -8554,6 +8647,8 @@ function setupEventListeners() {
         document.getElementById('world-quiz-question-bar').classList.add('hidden');
         startGameWithMode(mode);
     }
+
+    setupPhoneChrome(switchToMode);
 
     // Top bar dropdown toggles
     function closeAllDropdowns() {
@@ -8880,7 +8975,7 @@ function renderFindCapitalQuestion() {
     const sameName = data.capital === target;
     document.getElementById('question-text').innerHTML =
         `Round ${gameState.currentQuestion}/${gameState.totalQuestions} — Where is <strong>${data.capital}</strong>${sameName ? '' : ` <span style="opacity:.75">(capital of ${target})</span>`}?` +
-        ` &nbsp;Click the map, then Submit.` +
+        ` &nbsp;${CLICK_WORD} the map, then Submit.` +
         `<br><span style="font-size:.85em;opacity:.8">Total distance so far: ${Math.round(gameState.totalDistanceKm).toLocaleString()} km</span>`;
 
     document.getElementById('multiple-choice-container').classList.add('hidden');
@@ -9532,8 +9627,11 @@ function onPuzzleDragMove(event) {
     puzzleDrag.ghost.classList.toggle('will-snap', hit);
 }
 
-function onPuzzleDragEnd() {
+function onPuzzleDragEnd(event) {
     if (!puzzleDrag) return;
+    // On a phone a sideways swipe scrolls the strip, and the browser says so by cancelling the
+    // pointer. The piece was never dropped, so it is not a miss.
+    if (event && event.type === 'pointercancel') { cancelPuzzleDrag(); return; }
     const { name, feature, cursor, homeGrab, scale } = puzzleDrag;
     const drop = puzzleDropVector().slice();
     // How the piece actually looked at the moment of release, so the blind reveal can redraw
@@ -11274,7 +11372,7 @@ function renderSunPathMode() {
     restart.onclick = goHome;
     document.getElementById('question-text').innerHTML =
         '<strong>Sun &amp; Moon</strong> — one moment, four views of it: the skydome, the globe, the ' +
-        'view from where you are standing, and the map. Click the map (or double-click the globe) ' +
+        'view from where you are standing, and the map. ' + CLICK_WORD + ' the map (or double-' + CLICK_WORD.toLowerCase() + ' the globe) ' +
         'to move; switch any view off to give the rest the screen.';
 
     const today = new Date();
@@ -14104,7 +14202,7 @@ function updateSunPath() {
     set('sun-path-dome-note', ` · ${dayH.toFixed(1)} h of daylight`);
     set('sun-path-globe-note', ` · sun overhead at ${now.dec.toFixed(1)}°`);
     set('sun-path-horizon-note', ` · sun ${now.alt.toFixed(0)}° at ${Math.round(now.az)}°`);
-    set('sun-path-map-note', ' · click to move');
+    set('sun-path-map-note', ` · ${CLICK_WORD.toLowerCase()} to move`);
     // Where and when, and nothing else. Everything the readout used to add — the hours of
     // daylight, the sun's altitude, the angle the track meets the horizon at — is already said by
     // the pane captions or by the picture itself, and four lines of it above the orbit left the
@@ -15144,7 +15242,7 @@ function renderSpaceshipSandbox() {
     sandboxState = { spots: [], selected: null };
     document.getElementById('question-text').innerHTML =
         '<strong>Spaceship sandbox</strong> — the highlighted coastline is every spot the game can pick; ' +
-        'the hash names a distance along it. Click a pin to preview what that spot looks like from orbit.';
+        'the hash names a distance along it. ' + CLICK_WORD + ' a pin to preview what that spot looks like from orbit.';
 
     buildSandboxPanel();
     // The coast model needs the 110m topology; the mode has just loaded it, so this is
@@ -15804,6 +15902,7 @@ function onFlagDragMove(event) {
 
 function onFlagDragEnd(event) {
     if (!flagDrag) return;
+    if (event.type === 'pointercancel') { cancelFlagDrag(); return; }   // the strip was scrolled
     const { name } = flagDrag;
     const dropped = countryUnderPointer(event);
     cancelFlagDrag();
@@ -15889,7 +15988,7 @@ function showExploreSelector() {
             { sub: 'No questions and no score. Once you are in either, the View button carries you to the other.' },
             { tiles: [
                 { key: 'free-explore', icon: 'explore', label: 'The Globe',
-                  desc: 'Click any country for its flag, capital and population' },
+                  desc: CLICK_WORD + ' any country for its flag, capital and population' },
                 { key: 'projection-lab', icon: 'public', label: 'Projections',
                   desc: 'The same world through twenty of them, with the distortion drawn on it' },
                 { key: 'airocean-lab', icon: 'deployed_code', label: 'Airocean World',
@@ -20638,7 +20737,7 @@ function renderAirocean() {
     const restart = document.getElementById('restart-btn');
     if (restart) { restart.style.display = 'inline-block'; restart.textContent = 'Exit'; }
     document.getElementById('question-text').innerHTML =
-        '<strong>Airocean World.</strong> Click an edge to fold the world open along it, or to ' +
+        '<strong>Airocean World.</strong> ' + CLICK_WORD + ' an edge to fold the world open along it, or to ' +
         'close it up again.';
     airoSolid();
     airoGeomCache = null;
@@ -21727,11 +21826,14 @@ function buildAiroPanel() {
     box.className = 'lab-panel';
     box.innerHTML =
         '<div class="lab-note">Fuller wrapped the earth on an icosahedron and cut the solid open. ' +
-        'Which cuts you make is the whole argument, so the cuts are the interaction: hover an edge ' +
-        'to see it and its twin, and click to fold the world open along it or close it up again. ' +
-        'The map is never in pieces, and it never overlaps itself. Drag the board to turn the ' +
-        'frame, <b>right-drag</b> it to turn the world inside the solid, and use the wheel to ' +
-        'zoom (shift-drag to pan, double-click to come back out).</div>' +
+        'Which cuts you make is the whole argument, so the cuts are the interaction: ' +
+        // Hovering, right-dragging and the wheel are all things a finger has no version of.
+        (TOUCH_FIRST ? 'tap an edge ' : 'hover an edge to see it and its twin, and click ') +
+        'to fold the world open along it or close it up again. ' +
+        'The map is never in pieces, and it never overlaps itself. Drag the board to turn the frame' +
+        (TOUCH_FIRST ? '.</div>' :
+        ', <b>right-drag</b> it to turn the world inside the solid, and use the wheel to ' +
+        'zoom (shift-drag to pan, double-click to come back out).</div>') +
         '<label class="lab-slider"><span>Solid</span></label>' +
         '<select id="airo-solid" class="airo-select">' +
         Object.keys(AIRO_SOLIDS).map(k =>
@@ -22038,7 +22140,8 @@ function renderProjectionLab() {
     const restart = document.getElementById('restart-btn');
     if (restart) { restart.style.display = 'inline-block'; restart.textContent = 'Exit'; }
     document.getElementById('question-text').innerHTML =
-        '<strong>Projections.</strong> Drag to turn the world east–west; right-drag to move the centre.';
+        '<strong>Projections.</strong> Drag to turn the world east–west' +
+        (TOUCH_FIRST ? '.' : '; right-drag to move the centre.');
     labState = { proj: 'mercator', rotate: [0, 0, 0], parallels: [30, 60],
                  tissot: true, graticule: true, locks: {} };
     buildLabPanel();
@@ -22510,7 +22613,7 @@ function renderMissingSandbox() {
     const restart = document.getElementById('restart-btn');
     if (restart) { restart.style.display = 'inline-block'; restart.textContent = 'Exit'; }
     document.getElementById('question-text').innerHTML =
-        `<strong>Who’s Missing — sandbox.</strong> Click any country to dissolve it into its neighbours.`;
+        `<strong>Who’s Missing — sandbox.</strong> ${CLICK_WORD} any country to dissolve it into its neighbours.`;
     msState = { verdicts: new Map(), shown: null, world: gameState.countries };
     msBuildPanel();
     msPaint();
@@ -25325,7 +25428,7 @@ const SB_QUIZZES = {
             return {
                 highlight: [name], solo: { feature: f, kind: 'country' },
                 target: sbCapitalLonLat(name), scaleKm: 600,
-                prompt: `Click where <strong>${getCapital(effectiveDataName(name)) || 'the capital'}</strong> ` +
+                prompt: `${CLICK_WORD} where <strong>${getCapital(effectiveDataName(name)) || 'the capital'}</strong> ` +
                         `sits inside <strong>${displayLabelForName(name)}</strong>.`,
                 explain: `${getCapital(effectiveDataName(name))} is the capital of ${name}.`
             };
@@ -25420,7 +25523,7 @@ const SB_QUIZZES = {
                     pickOne: true,
                     options: sbPool().map(displayLabelForName),
                     prompt: 'A country has been rubbed off this map and its neighbours have taken the land. ' +
-                            'Which is <strong>missing</strong>? Scroll to zoom — but the clock is running.',
+                            'Which is <strong>missing</strong>? ' + (TOUCH_FIRST ? 'Pinch' : 'Scroll') + ' to zoom — but the clock is running.',
                     explain: `${gone} is gone. ${eaten.absorbers.length > 1
                         ? eaten.absorbers.slice().sort().join(', ') + ' divided it between them.'
                         : eaten.absorbers[0] + ' swallowed it.'}`
@@ -29272,10 +29375,11 @@ function ensureOrbital() {
 }
 
 // True when the spaceship view should split into earth (top) + guess map (bottom):
-// a narrow (mobile) viewport while the spaceship mode is active.
+// a narrow, upright (mobile) viewport while the spaceship mode is active. On its side a phone
+// has no height to split, so the guess map goes back to being an inset.
 function orbitalMobileSplit() {
     return document.body.classList.contains('spaceship-active') &&
-        window.matchMedia('(max-width: 768px)').matches;
+        window.matchMedia('(max-width: 768px) and (orientation: portrait)').matches;
 }
 
 // Match the renderer/camera to the container's on-screen size.

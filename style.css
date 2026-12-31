@@ -1961,27 +1961,6 @@ body.sb-wide-panel .container.globe-side-layout .globe-side-panel { flex: 1 1 0;
         font-size: 2rem;
     }
 
-    /* On a phone the bar wraps and centres anyway, and 136px of reserved corner is most of the
-       width — so the cluster shrinks and the bar only keeps clear of the first row. */
-    :root { --app-tools-w: 106px; }
-
-    .app-tool {
-        width: 30px;
-        height: 30px;
-    }
-
-    .app-tool .material-symbols-outlined {
-        font-size: 1.15rem;
-    }
-
-    .top-bar {
-        flex-wrap: wrap;
-        justify-content: center;
-        gap: 6px;
-        padding: 6px 10px;
-        padding-right: var(--app-tools-w);
-    }
-
     .top-bar-title {
         font-size: 0.95rem;
     }
@@ -1997,57 +1976,20 @@ body.sb-wide-panel .container.globe-side-layout .globe-side-panel { flex: 1 1 0;
         font-size: 1.5rem;
     }
 
-    .mode-buttons {
-        grid-template-columns: 1fr;
-    }
-
-    .mode-btn {
-        padding: 25px 15px;
-    }
-
-    .mode-btn .mode-icon {
-        font-size: 2.5rem;
-    }
-
-    .mode-btn .mode-name {
-        font-size: 1.1rem;
-    }
-
     .score-board {
         flex-direction: column;
         gap: 10px;
     }
 
-    .controls {
-        flex-direction: column;
-    }
-
-    .btn {
-        width: 100%;
-    }
-
-    .options-grid {
-        grid-template-columns: 1fr;
-        gap: 10px;
-    }
-
-    .option-btn {
-        min-height: 60px;
-        padding: 15px;
-        font-size: 0.95rem;
-    }
-
     .flag-display img {
         max-width: 250px;
     }
+}
 
-    /* Spaceship on mobile: split the map area into earth view (top) + guess map
-       (bottom) instead of a tiny overlay. The orbital canvas is shrunk in JS
-       (orbitalResize reserves the inset height); the inset spans full width. */
-    .spaceship-active #map-container {
-        min-height: 72vh;
-    }
-
+/* Spaceship on mobile: split the map area into earth view (top) + guess map (bottom) instead of
+   a tiny overlay. The orbital canvas is shrunk in JS (orbitalResize reserves the inset height);
+   the inset spans full width. Same query as orbitalMobileSplit(). */
+@media (max-width: 768px) and (orientation: portrait) {
     .spaceship-active #spaceship-inset {
         left: 6px;
         right: 6px;
@@ -5236,3 +5178,275 @@ g.ms-story { pointer-events: none; }
 .sb-conn-cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
                 gap: 3px 12px; margin: 8px 0; text-align: left; }
 .sb-conn-cat { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; cursor: pointer; }
+
+
+/* ==================== PHONE LAYOUT ====================
+   Last in the file because it overrides the layout of every mode at once. The shape is the same
+   for all of them: a top bar, the map, a panel that scrolls, and one row of controls pinned to
+   the bottom. The page itself never scrolls, so the button that submits is always on screen.
+
+   A phone is narrow, or short: the second half of the query is the same phone on its side. */
+#menu-btn, #controls-more, .phone-menu { display: none; }
+.controls-extra { display: contents; }
+
+@media (max-width: 768px), (max-height: 500px) and (max-width: 1024px) {
+    :root { --app-tools-w: 58px; }
+
+    body,
+    body.state-puzzle-active,
+    body.sb-tall-active {
+        height: 100vh;
+        height: 100dvh;      /* the address bar comes and goes; 100vh ignores it */
+        min-height: 0;
+        overflow: hidden;
+    }
+    .container,
+    body.state-puzzle-active .container,
+    body.sb-tall-active .container {
+        height: 100%;
+        position: relative;
+    }
+
+    /* ---- Top bar: one menu button for the mode icons and the three tools ---- */
+    #app-tools { top: 7px; right: 8px; }
+    #app-tools .app-tool { display: none; }
+    #app-tools #menu-btn { display: flex; width: 44px; height: 44px; border-radius: var(--radius); }
+    .top-bar-modes { display: none; }
+    .top-bar { height: 46px; }
+    .top-bar-title { padding: 10px 0; }
+
+    .phone-menu:not(.hidden) {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 2px;
+        position: absolute;
+        top: 50px;
+        right: 0;
+        width: min(360px, calc(100vw - 16px));
+        max-height: calc(100vh - 66px);
+        max-height: calc(100dvh - 66px);
+        overflow-y: auto;
+        padding: 6px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--surface);
+        box-shadow: var(--shadow-lg);
+    }
+    .phone-menu-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 44px;
+        padding: 6px 10px;
+        font: inherit;
+        font-size: 0.9rem;
+        text-align: left;
+        color: var(--text);
+        background: none;
+        border: none;
+        border-radius: var(--radius-sm);
+    }
+    .phone-menu-item:active { background: var(--surface-hover); }
+    .phone-menu-item .material-symbols-outlined { color: var(--primary); }
+    .phone-menu-rule { grid-column: 1 / -1; height: 1px; margin: 4px 0; background: var(--border); }
+
+    .palette-menu {
+        position: fixed;
+        top: 57px;
+        right: 8px;
+        max-height: calc(100vh - 66px);
+        max-height: calc(100dvh - 66px);
+    }
+
+    /* ---- Controls: the next move, and ⋯ for the rest ---- */
+    .controls {
+        position: relative;
+        z-index: 20;
+        flex-wrap: nowrap;
+        gap: 8px;
+        margin: 6px 0 0;
+    }
+    .controls > .btn { flex: 1 1 0; min-width: 0; min-height: 46px; padding: 6px 10px; }
+    .controls > #submit-order-btn { order: -1; }
+    .controls > #controls-more {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 52px;
+    }
+    .controls-extra { display: none; }
+    .controls-extra.open {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        position: absolute;
+        right: 0;
+        bottom: calc(100% + 6px);
+        width: 210px;
+        padding: 8px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--surface);
+        box-shadow: var(--shadow-lg);
+    }
+    .controls-extra .btn { min-height: 44px; box-shadow: none; }
+
+    /* ---- Map and panel ----
+       The two wrappers are `display: contents` for most modes on a desktop. Here they are real
+       boxes for all of them, because the panel is the thing that scrolls. The selector is long
+       to outrank the per-mode desktop layouts; the two modes it leaves out float their panel
+       over a full-size map, which works at this size already. */
+    .container:not(.explore-overlay-layout):not(.sb-full-map) .globe-layout {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        flex: 1 1 0;
+        min-height: 0;
+    }
+    .container:not(.explore-overlay-layout):not(.sb-full-map) .map-container {
+        flex: 1 1 0;
+        min-height: 40%;
+        max-width: none;
+        margin-bottom: 0;
+    }
+    .container:not(.explore-overlay-layout):not(.sb-full-map) .globe-side-panel {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        flex: 0 1 auto;
+        min-width: 0;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+    .globe-side-panel > * { flex-shrink: 0; }
+    /* How Many People gives the map a third of the WIDTH on a desktop; here it is in a column. */
+    body.sb-wide-panel .container.globe-side-layout:not(.sb-full-map) .map-container { max-width: none; }
+    /* Nothing in it, on the home screens and in the rounds that use the world-quiz layout. */
+    .mode-selector:not(.hidden) ~ .globe-layout,
+    .container:has(> .world-quiz-layout:not(.hidden)) .globe-layout { display: none !important; }
+
+    /* Fit the globe to the box, both ways: sized by width alone, a phone on its side cut it in half. */
+    .world-quiz-globe { flex: 1 1 0; min-height: 0; }
+    #globe-world { width: 100%; height: 100%; }
+    /* The two follow-up panels are empty boxes until there is a follow-up. */
+    .world-quiz-panels:not(:has(.multiple-choice-container[style*="block"])) { display: none; }
+
+    .question-container { padding: 9px 12px; margin-bottom: 0; }
+    .question h2, .world-quiz-question-bar h2 { font-size: 1.05rem; }
+    .multiple-choice-container { padding: 8px; margin-bottom: 0; }
+
+    /* The guess is typed, so it goes above the map where the keyboard cannot cover it. */
+    .container.name-all-mode .globe-side-panel { order: -1; }
+    .container.name-all-mode .map-container { min-height: 0; }
+
+    /* ---- Fingers ---- */
+    .container:not(.sb-full-map) .options-grid,
+    .container.globe-side-layout .globe-side-panel .options-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+    .option-btn { min-height: 52px; padding: 8px 10px; font-size: 0.95rem; overflow-wrap: anywhere; }
+    .sb-pick-btn, .sb-picker-list .option-btn.sb-pick-btn { min-height: 40px; padding: 6px 14px; font-size: 0.92rem; }
+    .scope-btn, .explore-reset { min-height: 40px; }
+    .settings-close { min-width: 44px; min-height: 44px; }
+    /* Below 16px an iPhone zooms the page in when the box takes focus, and never zooms back. */
+    input[type="text"], input[type="search"], input:not([type]), select, textarea { font-size: 16px !important; }
+
+    /* ---- Home and the pickers ---- */
+    #landing-header { padding: 4px 56px 2px; margin-bottom: 4px; }
+    #landing-header h1 { font-size: 1.6rem; gap: 8px; }
+    #landing-header h1 .material-symbols-outlined { font-size: 2rem; }
+    .subtitle { display: none; }
+    .mode-selector { padding: 12px 10px; margin-bottom: 0; }
+    .mode-selector h2 { font-size: 1.15rem; margin-bottom: 10px; }
+    .mode-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .mode-btn { padding: 12px 8px; }
+    .mode-selector > .mode-buttons { margin-bottom: 12px; }
+    #mode-buttons .mode-btn {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 10px;
+        min-height: 58px;
+        padding: 6px 10px;
+        text-align: left;
+    }
+    #mode-buttons .mode-btn .mode-icon { font-size: 1.7rem; margin: 0; }
+    #mode-buttons .mode-btn .mode-name { font-size: 0.92rem; margin: 0; line-height: 1.2; }
+    #mode-buttons .mode-btn .mode-desc { display: none; }
+
+    /* ---- Trays: a strip along the bottom ----
+       A swipe along the strip scrolls it and a drag up off it picks the piece up; `touch-action`
+       is what tells the two apart, and the browser cancels the drag when it was a swipe. */
+    .puzzle-tray { flex: none; }
+    .puzzle-pieces, .flag-chips {
+        flex: none;
+        flex-flow: column wrap;
+        align-content: flex-start;
+        justify-content: flex-start;
+        height: 168px;
+        max-height: none;
+        overflow: auto hidden;
+    }
+    .puzzle-piece-btn, .flag-chip { touch-action: pan-x; flex: none; }
+    .flag-chip { padding: 5px; }
+    .flag-chip img { width: 54px; height: 36px; }
+
+    /* Sun & Moon: four panes in a grid, so none of them falls off the bottom of the stage. */
+    .sun-path-stage { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 4px; }
+    .sun-path-stage[data-shown="1"] { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+    .sun-path-stage[data-shown="2"] { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+    .sun-path-stage[data-shown="3"] { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+    .sun-path-stage[data-shown="3"] .sun-path-cell.sp-wide { grid-column: span 2; }
+    /* Half a phone is too narrow for a caption and its switches on one line. */
+    .sun-path-cap span { display: none; }
+    .sp-pane-tools { top: auto; bottom: 5px; left: 5px; right: auto; flex-wrap: wrap; gap: 4px; }
+}
+
+/* On its side: the map on the left, the question and the controls down the right. */
+@media (max-height: 500px) and (max-width: 1024px) and (orientation: landscape) {
+    .top-bar { margin-bottom: 4px; }
+    #mode-buttons { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+    .container:not(.explore-overlay-layout):not(.sb-full-map) .globe-layout { flex-direction: row; }
+    .container:not(.explore-overlay-layout):not(.sb-full-map) .map-container { min-height: 0; }
+    .container:not(.explore-overlay-layout):not(.sb-full-map) .globe-side-panel {
+        flex: 0 0 42%;
+        margin-bottom: 52px;
+    }
+    /* No map this round, so there is only the one column. */
+    .container:not(.explore-overlay-layout):not(.sb-full-map) .map-container.hidden + .globe-side-panel,
+    .container:not(.explore-overlay-layout):not(.sb-full-map) .map-container[style*="none"] + .globe-side-panel {
+        flex: 1 1 0;
+    }
+    .container.name-all-mode .globe-side-panel { order: 0; }
+    .container:not(.explore-overlay-layout):not(.sb-full-map):not(:has(> .world-quiz-layout:not(.hidden))) .controls {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        width: 42%;
+        margin: 0;
+    }
+    .container:has(.map-container.hidden, .map-container[style*="none"]) .controls { width: 100% !important; }
+    /* Four silhouettes or flags in one row, since two rows leave each a few pixels tall. */
+    .container:not(.globe-side-layout) .options-grid.sb-shape-grid,
+    .container:not(.globe-side-layout) .options-grid.sb-img-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-rows: 170px;
+        max-height: none;
+    }
+    .controls-extra.open { max-height: calc(100vh - 116px); max-height: calc(100dvh - 116px); overflow-y: auto; }
+
+    /* The map is sideways of the tray now, so scrolling and dragging swap axes. */
+    .puzzle-tray { flex: 1 1 0; min-height: 90px; }
+    .puzzle-pieces, .flag-chips {
+        flex: 1 1 0;
+        flex-flow: row wrap;
+        height: auto;
+        min-height: 0;
+        overflow: hidden auto;
+    }
+    .puzzle-piece-btn, .flag-chip { touch-action: pan-y; }
+}
