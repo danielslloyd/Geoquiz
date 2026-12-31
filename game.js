@@ -2166,6 +2166,13 @@ function isFlatWorldView() {
 // The sensitivity comes from the drawn width of the world rather than from a constant over the
 // scale: dragging by the width of the world should turn it exactly once round, whatever aspect
 // this particular projection happens to have.
+function drawnWorldSize() {
+    try {
+        const b = path.bounds({ type: 'Sphere' });
+        return { w: b[1][0] - b[0][0], h: b[1][1] - b[0][1] };
+    } catch (_) { return null; }
+}
+
 function exploreDragFlat(dx, dy, button, world) {
     const w = (world && world.w) || (2 * Math.PI * projection.scale());
     const h = (world && world.h) || w / 2;
@@ -2402,7 +2409,7 @@ function setupGlobe() {
         svg.style('display', 'none');
     } else if (globeView) {
         // Draw ocean for globe view
-        g.append('circle')
+        g.append('circle').attr('class', 'ocean-disc')
             .attr('cx', width / 2)
             .attr('cy', height / 2)
             .attr('r', projection.scale())
@@ -2442,6 +2449,7 @@ function setupGlobe() {
     const staticNow = () => isStaticMapMode(QUIZ_MODES[gameState.mode]);
     if (globeView && !spaceship) {
         const drag = d3.drag()
+            .touchable(false)      // fingers have their own handlers below, which also pinch
             .on('start', (...a) => { if (!staticNow()) dragStart(...a); })
             .on('drag', (...a) => { if (!staticNow()) dragging(...a); })
             .on('end', (...a) => { if (!staticNow()) dragEnd(...a); });
@@ -2451,6 +2459,7 @@ function setupGlobe() {
         // Flat (Mercator) view of a globe mode: drag to pan
         let panLast = null, panBtn = 0, panWorld = null;
         const flatDrag = d3.drag()
+            .touchable(false)
             // The right button is admitted only where it means something — Free Explore's
             // non-Mercator projections, where left turns the world under the frame and right
             // moves the frame's own centre. d3-drag's default filter drops everything but
@@ -2463,13 +2472,7 @@ function setupGlobe() {
                 // How wide the whole world is drawn, measured once: a drag of that many pixels
                 // should turn it exactly once round. Only rotate changes during the drag and
                 // neither rotation moves the outline's width, so it cannot go stale mid-gesture.
-                panWorld = null;
-                if (exploreCustomFlat()) {
-                    try {
-                        const b = path.bounds({ type: 'Sphere' });
-                        panWorld = { w: b[1][0] - b[0][0], h: b[1][1] - b[0][1] };
-                    } catch (_) { panWorld = null; }
-                }
+                panWorld = exploreCustomFlat() ? drawnWorldSize() : null;
             })
             .on('drag', (event) => {
                 if (gameState.scrollLocked || !panLast || staticNow()) return;
@@ -2639,128 +2642,88 @@ function setupGlobe() {
         }
     });
 
-    // Touch support: pinch-to-zoom and single-finger drag
-    let touchState = { lastDist: null, lastCenter: null, dragging: false, moved: false, startPos: null, wasPinch: false };
+    // Touch: one finger turns or pans, two pinch, a tap is a click.
+    //
+    // d3.drag is kept off touch altogether (`touchable(false)` above). A TouchEvent carries no
+    // clientX of its own — the coordinates are on the Touch — so d3.pointer(event) reads NaN off
+    // one, and d3.drag swallowed the touchstart before it could get here. These are bound with
+    // svg.on, not addEventListener: the svg outlives the game, and listeners added on every
+    // setupGlobe pile up until one tap answers three times.
+    const touchIdle = () => ({ dist: null, last: null, start: null, moved: false, pinch: false, world: null });
+    let touch = touchIdle();
+    const touchDist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
 
-    function touchDist(touches) {
-        const dx = touches[0].clientX - touches[1].clientX;
-        const dy = touches[0].clientY - touches[1].clientY;
-        return Math.sqrt(dx * dx + dy * dy);
-    }
-
-    function svgPoint(touch) {
-        const rect = svg.node().getBoundingClientRect();
-        const scaleX = width / rect.width;
-        const scaleY = height / rect.height;
-        return [(touch.clientX - rect.left) * scaleX, (touch.clientY - rect.top) * scaleY];
-    }
-
-    svg.node().addEventListener('touchstart', function(e) {
-        if (gameState.scrollLocked) return;
-        if (isStaticMapMode(QUIZ_MODES[gameState.mode])) return;
+    svg.on('touchstart.map', (e) => {
+        if (gameState.scrollLocked || staticNow()) return;
         if (e.touches.length === 2) {
             e.preventDefault();
-            touchState.lastDist = touchDist(e.touches);
-            touchState.dragging = false;
-            touchState.wasPinch = true;
-        } else if (e.touches.length === 1 && !touchState.wasPinch) {
-            touchState.dragging = true;
-            touchState.moved = false;
-            touchState.lastCenter = null;
-            touchState.startPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-            const p = svgPoint(e.touches[0]);
-            r0 = projection.rotate();
-            v0 = versor.cartesian(projection.invert(p));
-            q0 = dragBaseQuaternion(r0);
+            touch.dist = touchDist(e.touches);
+            touch.pinch = true;
+        } else if (e.touches.length === 1) {
+            touch = touchIdle();
+            touch.start = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+            touch.last = d3.pointer(e.touches[0], svg.node());
+            if (isGlobeView()) grabGlobe(touch.last);
+            else if (exploreCustomFlat()) touch.world = drawnWorldSize();
         }
     }, { passive: false });
 
-    svg.node().addEventListener('touchmove', function(e) {
-        if (gameState.scrollLocked) return;
-        if (isStaticMapMode(QUIZ_MODES[gameState.mode])) return;
+    svg.on('touchmove.map', (e) => {
+        if (gameState.scrollLocked || staticNow()) return;
         e.preventDefault();
         if (e.touches.length === 2) {
-            // Pinch zoom
             const dist = touchDist(e.touches);
-            if (touchState.lastDist) {
-                const k = dist / touchState.lastDist;
-                const scale = projection.scale();
-                const newScale = scale * k;
-                const minScale = gameState.initialScale || 100;
-                const maxScale = 2000;
-                if (newScale >= minScale && newScale <= maxScale) {
+            if (touch.dist) {
+                const newScale = projection.scale() * dist / touch.dist;
+                if (newScale >= (gameState.initialScale || 100) && newScale <= 2000) {
                     projection.scale(newScale);
-                    if (isGlobeView()) {
-                        g.select('circle').attr('r', newScale);
-                    }
+                    if (isGlobeView()) g.select('circle').attr('r', newScale);
                     countriesGroup.selectAll('path').attr('d', path);
                     updateIslandMarkers();
                 }
             }
-            touchState.lastDist = dist;
-        } else if (e.touches.length === 1 && touchState.dragging) {
-            // Check if finger has moved enough to count as a drag (not a tap)
-            if (touchState.startPos) {
-                const dx = e.touches[0].clientX - touchState.startPos.x;
-                const dy = e.touches[0].clientY - touchState.startPos.y;
-                if (Math.sqrt(dx * dx + dy * dy) > 8) touchState.moved = true;
-            }
-            if (!touchState.moved) return;
-
-            const p = svgPoint(e.touches[0]);
-            if (isGlobeView()) {
-                projection.rotate(r0);
-                const v1 = versor.cartesian(projection.invert(p));
-                const q1 = versor.multiply(q0, versor.delta(v0, v1));
-                const r1 = versor.rotation(q1);
-                if (gammaLocked) {
-                    const constrainedLat = Math.max(-85, Math.min(85, r1[1]));
-                    const locked = [r1[0], constrainedLat, 0];
-                    projection.rotate(locked);
-                    r_unconstrained = locked;
-                } else {
-                    projection.rotate(r1);
-                    r_unconstrained = r1;
-                }
+            touch.dist = dist;
+        } else if (e.touches.length === 1 && touch.start && !touch.pinch) {
+            const t = e.touches[0];
+            if (Math.hypot(t.clientX - touch.start.x, t.clientY - touch.start.y) > SVG_CLICK_SLOP) touch.moved = true;
+            if (!touch.moved) return;
+            const p = d3.pointer(t, svg.node());
+            const dx = p[0] - touch.last[0], dy = p[1] - touch.last[1];
+            touch.last = p;
+            if (isGlobeView()) { turnGlobeTo(p); return; }
+            if (exploreCustomFlat()) {
+                exploreDragFlat(dx, dy, 0, touch.world);
             } else {
-                // Flat map pan
-                if (touchState.lastCenter) {
-                    const pdx = p[0] - touchState.lastCenter[0];
-                    const pdy = p[1] - touchState.lastCenter[1];
-                    if (isFlatWorldView()) {
-                        const dLon = pdx * 360 / (2 * Math.PI * projection.scale());
-                        const r = projection.rotate();
-                        projection.rotate([r[0] + dLon, r[1], r[2]]);
-                        const t = projection.translate();
-                        projection.translate([t[0], t[1] + pdy]);
-                        clampFlatWorldVertical();
-                    } else if (!(QUIZ_MODES[gameState.mode] && QUIZ_MODES[gameState.mode].findCapitalMode)) {
-                        const t = projection.translate();
-                        projection.translate([t[0] + pdx, t[1] + pdy]);
-                    }
+                const at = projection.translate();
+                if (isFlatWorldView()) {
+                    const r = projection.rotate();
+                    projection.rotate([r[0] + dx * 360 / (2 * Math.PI * projection.scale()), r[1], r[2]]);
+                    projection.translate([at[0], at[1] + dy]);
+                    clampFlatWorldVertical();
+                } else {
+                    projection.translate([at[0] + dx, at[1] + dy]);
                 }
             }
-            touchState.lastCenter = p;
             countriesGroup.selectAll('path').attr('d', path);
             updateIslandMarkers();
         }
     }, { passive: false });
 
-    svg.node().addEventListener('touchend', function(e) {
-        if (e.touches.length < 2) touchState.lastDist = null;
-        if (e.touches.length === 0) {
-            // If it was a clean single-finger tap (no drag, no pinch), simulate a click
-            if (!touchState.moved && !touchState.wasPinch && touchState.startPos) {
-                const target = document.elementFromPoint(touchState.startPos.x, touchState.startPos.y);
-                if (target) target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-            }
-            touchState.dragging = false;
-            touchState.moved = false;
-            touchState.wasPinch = false;
-            touchState.lastCenter = null;
-            touchState.startPos = null;
-        }
-    });
+    svg.on('touchend.map', (e) => {
+        if (e.touches.length < 2) touch.dist = null;
+        if (e.touches.length) return;
+        const { start, moved, pinch } = touch;
+        touch = touchIdle();
+        if (!start) return;
+        // The browser's own click would be a second answer, and the mousedown before it takes
+        // the focus off a text box and closes the keyboard.
+        e.preventDefault();
+        if (moved || pinch) return;
+        const target = document.elementFromPoint(start.x, start.y);
+        if (target) target.dispatchEvent(new MouseEvent('click',
+            { bubbles: true, cancelable: true, view: window, clientX: start.x, clientY: start.y }));
+    }, { passive: false });
+    svg.on('touchcancel.map', () => { touch = touchIdle(); });
 }
 
 // Some hi-res world features render as the whole globe: either wound backwards
@@ -3994,7 +3957,11 @@ function syncOceanGradient() {
     const grad = svg.select('#ocean-gradient');
     if (grad.empty()) return;
     if (isGlobeView()) {
-        grad.attr('cx', width / 2).attr('cy', height / 2).attr('r', projection.scale());
+        // The disc as well as its gradient, so a caller that rescales the globe (the zoom onto
+        // the countries you missed) cannot leave the land spilling out over a sea it outgrew.
+        const [cx, cy] = projection.translate();
+        [grad, svg.select('.ocean-disc')].forEach(el =>
+            el.attr('cx', cx).attr('cy', cy).attr('r', projection.scale()));
         return;
     }
     // Free Explore's other projections draw their own outline, so the sphere is re-pathed here
@@ -5792,19 +5759,27 @@ function labelMissedOnMap(missed) {
     countriesGroup.selectAll('path').each(function (d) {
         const nm = d && d.properties && d.properties.name;
         if (!nm || !want.has(normalizeName(nm)) || seen.has(normalizeName(nm))) return;
-        let b;
-        try { b = path.bounds(d); } catch (_) { return; }
-        if (!b || !isFinite(b[0][0])) return;
-        const w = b[1][0] - b[0][0], h = b[1][1] - b[0][1];
-        if (Math.max(w, h) < NAME_ALL_LABEL_MIN_PX) return;
         seen.add(normalizeName(nm));
+        layer.append('text').datum(d).attr('class', 'name-all-label')
+            .attr('text-anchor', 'middle').text(displayLabelForName(nm));
+    });
+    placeMissedLabels();
+}
+
+// Re-run on every re-path (updateModeOverlays), so the names stay on their countries when the map
+// is turned, panned or pinched, and one too small to read turns up once you have zoomed in on it.
+function placeMissedLabels() {
+    if (!g) return;
+    g.selectAll('text.name-all-label').each(function (d) {
+        let b = null;
+        try { b = path.bounds(d); } catch (_) { /* hidden below */ }
+        const size = b && isFinite(b[0][0]) ? Math.max(b[1][0] - b[0][0], b[1][1] - b[0][1]) : 0;
+        if (size < NAME_ALL_LABEL_MIN_PX) { this.style.display = 'none'; return; }
+        this.style.display = '';
         // The type shrinks with the country rather than the label being dropped: a small name
         // written small still says which shape it belongs to, and dropping it says nothing.
-        const size = Math.max(7, Math.min(12, Math.max(w, h) / 4.5));
-        layer.append('text').attr('class', 'name-all-label')
-            .attr('x', (b[0][0] + b[1][0]) / 2).attr('y', (b[0][1] + b[1][1]) / 2)
-            .attr('font-size', size + 'px')
-            .attr('text-anchor', 'middle').text(displayLabelForName(nm));
+        d3.select(this).attr('x', (b[0][0] + b[1][0]) / 2).attr('y', (b[0][1] + b[1][1]) / 2)
+            .style('font-size', Math.max(7, Math.min(12, size / 4.5)) + 'px');
     });
 }
 
@@ -6798,15 +6773,24 @@ function fitTo(target, opts) {
         if (o.recentre && typeof proj.rotate === 'function') {
             const c = d3.geoCentroid(obj);
             if (c && isFinite(c[0])) {
-                proj.rotate(o.recentre === 'globe'
-                    ? [-c[0], gammaLocked ? 0 : -c[1], 0]
-                    : [-c[0], 0]);
+                // Tipping a globe toward the target's latitude leaves north up; it is the roll
+                // that `gammaLocked` forbids.
+                proj.rotate(o.recentre === 'globe' ? [-c[0], -c[1], 0] : [-c[0], 0]);
                 // Any rotation set outside the drag handler has to be written back here, or the
                 // next drag snaps to the pre-fit value.
                 if (o.recentre === 'globe') r_unconstrained = proj.rotate().slice();
             }
         }
         proj.fitExtent([[pad, pad], [w - pad, h - pad]], obj);
+        if (o.recentre === 'globe') {
+            // A globe stays in the middle of its box and only grows: slid off centre it would
+            // turn about a point that is no longer under the finger.
+            proj.translate([w / 2, h / 2]);
+            const b = d3.geoPath(proj).bounds(obj);
+            const kx = (w / 2 - pad) / Math.max(w / 2 - b[0][0], b[1][0] - w / 2);
+            const ky = (h / 2 - pad) / Math.max(h / 2 - b[0][1], b[1][1] - h / 2);
+            proj.scale(proj.scale() * Math.min(1, kx, ky));
+        }
     } catch (_) { return false; }
     return true;
 }
@@ -7993,7 +7977,9 @@ function zoomAndRotateToCountry(countryName, duration = 800) {
             .duration(duration)
             .tween('zoom-rotate', () => {
                 const r = interpolateRotateShortest(projection.rotate(), [-centroid[0], -centroid[1]]);
-                const s = d3.interpolate(projection.scale(), 400); // Zoom in a bit
+                const s = d3.interpolate(projection.scale(), // Zoom in a bit
+                    // ...except over the keyboard, where there is only room for the whole globe.
+                    document.body.classList.contains('keyboard-up') ? (gameState.initialScale || 290) : 400);
                 return t => {
                     projection.rotate(r(t));
                     projection.scale(s(t));
@@ -8042,12 +8028,15 @@ function dragBaseQuaternion(r0) {
 function dragStart(event) {
     // Don't allow dragging if scrolling is locked
     if (gameState.scrollLocked) return;
+    grabGlobe(d3.pointer(event, this));
+}
 
+// The two halves of a globe drag, in board units, shared by the mouse and the finger.
+function grabGlobe(p) {
     // Hand the globe over: any auto-spin still running (Odd One Out framing its four
     // candidates, say) would otherwise keep writing rotations underneath the drag.
     d3.select(document.documentElement).interrupt('oddspin');
 
-    const p = d3.pointer(event, this);
     r0 = projection.rotate();
     v0 = versor.cartesian(projection.invert(p));
     q0 = dragBaseQuaternion(r0);
@@ -8056,8 +8045,10 @@ function dragStart(event) {
 function dragging(event) {
     // Don't allow dragging if scrolling is locked
     if (gameState.scrollLocked) return;
+    turnGlobeTo(d3.pointer(event, this));
+}
 
-    const p = d3.pointer(event, this);
+function turnGlobeTo(p) {
     // Temporarily set rotation to r0 to compute inverse (for sticky rotation)
     projection.rotate(r0);
     const v1 = versor.cartesian(projection.invert(p));
@@ -8527,7 +8518,31 @@ const CLICK_WORD = TOUCH_FIRST ? 'Tap' : 'Click';
 // The two menus a phone has instead of a row of icons and a row of buttons. Both are always
 // built and wired; the stylesheet alone decides whether they are on screen, so turning a phone
 // or resizing a window needs nothing from here.
+// The on-screen keyboard covers the page without resizing it, so the bottom half of the map is
+// behind the keys. While one is up the layout takes the height that is actually visible
+// (`--app-h`, read by the phone block in style.css). Done here rather than with the viewport
+// tag's `interactive-widget`, which Safari ignores and which would also shrink the media
+// queries until an upright phone counted as one on its side.
+function trackKeyboard() {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => {
+        const el = document.activeElement;
+        const typing = !!el && el.matches('textarea, input:not([type]), input[type="text"], input[type="search"]');
+        const h = Math.round(vv.height * vv.scale);
+        const up = typing && document.documentElement.clientHeight - h > 120;
+        if (up) document.documentElement.style.setProperty('--app-h', h + 'px');
+        if (up !== document.body.classList.contains('keyboard-up')) {
+            document.body.classList.toggle('keyboard-up', up);
+            if (up) window.scrollTo(0, 0);     // the browser may have scrolled to reach the box
+        }
+    };
+    vv.addEventListener('resize', update);
+    document.addEventListener('focusin', update);
+}
+
 function setupPhoneChrome(switchToMode) {
+    trackKeyboard();
     const menuBtn = document.getElementById('menu-btn');
     const menu = document.getElementById('phone-menu');
     const moreBtn = document.getElementById('controls-more');
@@ -10866,6 +10881,7 @@ function drawNauticalZones(layer) {
 
 // Called from updateIslandMarkers, i.e. after every re-path of the map.
 function updateModeOverlays() {
+    placeMissedLabels();
     const mc = QUIZ_MODES[gameState.mode];
     if (!mc) return;
     if (mc.sunMoonMode && sunMoonState) {
@@ -28621,13 +28637,24 @@ function ensureSpaceshipInset() {
         .append('path').attr('class', 'inset-land').attr('d', ipath);
     const markers = zoomG.append('g').attr('class', 'inset-markers');
 
-    // Scroll to zoom, drag to pan. A plain tap (no drag) still drops the guess pin —
+    // Scroll or pinch to zoom, drag to pan. A plain tap (no drag) still drops the guess pin —
     // handled on the zoom 'end' event so d3-zoom's pointer capture doesn't swallow it.
-    let moved = false;
+    //
+    // A touch reports a move for the slightest roll of a fingertip, so a tap is a press that
+    // stayed within a few pixels, not one that never moved. And at 1x there is nothing to pan,
+    // so there a finger that slid places the pin where it lifted.
+    const at = se => (se && se.changedTouches && se.changedTouches[0]) || se;
+    let from = null, pinched = false, k0 = 1;
     const zoom = d3.zoom().scaleExtent([1, 60]).translateExtent([[0, 0], [W, H]])
-        .on('start', () => { moved = false; })
+        .on('start', (event) => {
+            const p = at(event.sourceEvent);
+            from = p && p.clientX != null ? [p.clientX, p.clientY] : null;
+            pinched = false;
+            k0 = event.transform.k;
+        })
         .on('zoom', (event) => {
-            if (event.sourceEvent && event.sourceEvent.type !== 'wheel') moved = true;
+            const se = event.sourceEvent;
+            if (se && se.touches && se.touches.length > 1) pinched = true;
             const k = event.transform.k;
             zoomG.attr('transform', event.transform);
             zoomG.selectAll('circle').attr('r', 5 / k);
@@ -28635,8 +28662,10 @@ function ensureSpaceshipInset() {
         })
         .on('end', (event) => {
             const se = event.sourceEvent;
-            if (!moved && se && /(up|end)$/.test(se.type)) handleSpaceshipGuessClick(se);
-            moved = false;
+            if (!se || !from || pinched || !/(up|end)$/.test(se.type)) return;
+            const p = at(se), touched = se.type === 'touchend';
+            const slid = Math.hypot(p.clientX - from[0], p.clientY - from[1]);
+            if (slid <= (touched ? 12 : 3) || (touched && k0 === 1)) handleSpaceshipGuessClick(p);
         });
     isvg.call(zoom).on('dblclick.zoom', null);
 
