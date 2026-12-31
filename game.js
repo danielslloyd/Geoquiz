@@ -28546,12 +28546,10 @@ const capTileUrl = (col, row) => `data/textures/earth-cap-c${col}-r${row}.jpg`;
 // All of NASA's own imagery here follows the CURRENT month (see the Blue Marble note above); only
 // the committed base sphere and the locally-built cap tiles are stuck at June, because those are
 // files on disk rather than requests.
-//
-// Touch devices only ever get the 5400: decoding and cropping the 21600 (~930 MB of pixels) runs
-// on the main thread and froze the page for seconds at the start of EVERY round, exactly when the
-// player is tapping the guess map, so the taps were lost.
-const nasaGlobeUrls = () => (TOUCH_FIRST ? ['5400x2700'] : ['21600x10800', '5400x2700']) // in order
-    .map(size => `${bmngDir(bmngNowMonth())}/world.${bmngStamp(bmngNowMonth())}.3x${size}.jpg`);
+const nasaGlobeUrls = () => [ // tried in order — prefer 21600×10800, drop to 5400 if it won't decode
+    `${bmngDir(bmngNowMonth())}/world.${bmngStamp(bmngNowMonth())}.3x21600x10800.jpg`,
+    `${bmngDir(bmngNowMonth())}/world.${bmngStamp(bmngNowMonth())}.3x5400x2700.jpg`,
+];
 const NASA_500M_URL = t =>
     `${bmngDir(bmngNowMonth())}/world.${bmngStamp(bmngNowMonth())}.3x21600x21600.${t}.jpg`;
 const NASA_500M_COLS = ['A', 'B', 'C', 'D'];            // 90° lon columns: A[-180,-90] … D[90,180]
@@ -28823,11 +28821,16 @@ function makeRectMesh(T, rect, texture) {
     return new T.Mesh(geo, new T.MeshBasicMaterial({ map: texture }));
 }
 
+function clearCapMeshes() {
+    orbital.capMeshes.forEach(m => { orbital.scene.remove(m); m.geometry.dispose(); if (m.material.map) m.material.map.dispose(); m.material.dispose(); });
+    orbital.capMeshes = [];
+}
+
 // Dispose the current cap mesh(es) and drape `canvas` over `rect` as the new one.
 function setNasaCapMesh(rect, canvas) {
     if (!orbital) return;
     const T = window.THREE;
-    orbital.capMeshes.forEach(m => { orbital.scene.remove(m); m.geometry.dispose(); if (m.material.map) m.material.map.dispose(); m.material.dispose(); });
+    clearCapMeshes();
     const tex = new T.CanvasTexture(canvas);
     tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 8;
     const mesh = makeRectMesh(T, rect, tex);
@@ -28837,7 +28840,15 @@ function setNasaCapMesh(rect, canvas) {
 }
 
 // Build the visible cap by cropping it out of the single NASA globe image (default fallback).
+//
+// Not on a touch device. Decoding and cropping the 21600 (~930 MB of pixels) froze a phone for
+// seconds at the start of every round, losing the player's taps; cropping the 5400 instead came
+// out black on a real phone, and holds nothing the base sphere's own 5400 does not already show.
 function buildGlobeCap(target, token) {
+    if (TOUCH_FIRST) {
+        if (orbital) { clearCapMeshes(); orbitalRender(); }
+        return;
+    }
     loadNasaGlobe().then(img => {
         if (token !== orbitalCapToken || !orbital) return;
         const rect = nasaCapRect(target);
@@ -28921,7 +28932,7 @@ function loadEarthTextures() {
 // hand is already the right month.
 function loadCurrentMonthBase() {
     const m = bmngNowMonth();
-    if (m === BMNG_LOCAL_MONTH) return;
+    if (m === BMNG_LOCAL_MONTH && !TOUCH_FIRST) return; // touch has no cap, so it wants the 5400 even in June
     ensureBmngMonth(m, img => {
         const T = window.THREE;
         if (!T) return;
@@ -28930,9 +28941,35 @@ function loadCurrentMonthBase() {
         const old = orbitalTexLow;
         orbitalTexLow = t;
         if (orbital) { orbital.earth.material.map = t; orbital.earth.material.needsUpdate = true; }
-        if (old && old !== t && old.dispose) old.dispose();
         orbitalRender();
+        // A phone's GPU can fail a texture this size without any error and draw it black. Then the
+        // small committed one, which has already been on screen, goes back.
+        if (old && old.image && orbitalGroundIsBlack()) {
+            orbitalTexLow = old;
+            orbital.earth.material.map = old; orbital.earth.material.needsUpdate = true;
+            t.dispose();
+            orbitalRender();
+            return;
+        }
+        if (old && old !== t && old.dispose) old.dispose();
     });
+}
+
+// Is the ground drawing PURE black? Blue Marble's darkest ocean is (2,5,20), never zero. Tested
+// on a frame without the atmosphere, whose haze is added over the ground and would light it.
+function orbitalGroundIsBlack() {
+    if (!orbital || !orbCam) return false;
+    const gl = orbital.renderer.getContext();
+    orbital.atmosphere.visible = false;
+    orbitalRender();
+    const w = gl.drawingBufferWidth, h = Math.max(1, gl.drawingBufferHeight >> 3);
+    const px = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); // the bottom eighth is all ground
+    orbital.atmosphere.visible = true;
+    orbitalRender();
+    let lit = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i] | px[i + 1] | px[i + 2]) lit++;
+    return lit < w * h * 0.5;
 }
 
 // Geographic bounds of a cap grid tile.
@@ -29397,6 +29434,9 @@ function ensureOrbital() {
     if (orbitalTexLow && orbitalTexLow.image) { earth.material.map = orbitalTexLow; earth.material.needsUpdate = true; }
     probeLocalTiles(); // if the local cap tiles aren't deployed, switch to the NASA fallback
     attachOrbitalPan(canvas);
+    // Frames are drawn on demand, so a context the phone took away and gave back stays blank
+    // until something asks for one.
+    canvas.addEventListener('webglcontextrestored', () => setTimeout(orbitalRender, 0));
     if (!orbitalResizeBound) {
         window.addEventListener('resize', () => { if (orbital) orbitalResize(); });
         orbitalResizeBound = true;
