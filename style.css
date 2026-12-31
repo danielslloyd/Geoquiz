@@ -1157,6 +1157,7 @@ body.sb-wide-panel .container.globe-side-layout .globe-side-panel { flex: 1 1 0;
     width: 100%;
     height: auto;      /* viewBox keeps the aspect ratio as the box grows */
     cursor: crosshair;
+    touch-action: none;
 }
 
 /* Off the edge of the world: the 2:1 sphere letterboxes inside a 1.82:1 box, and the bands top
@@ -5200,6 +5201,8 @@ g.ms-story { pointer-events: none; }
         min-height: 0;
         overflow: hidden;
     }
+    /* Set by trackKeyboard(): what is left of the screen above the keys. */
+    body.keyboard-up { height: var(--app-h, 100dvh); }
     .container,
     body.state-puzzle-active .container,
     body.sb-tall-active .container {
@@ -5339,6 +5342,10 @@ g.ms-story { pointer-events: none; }
     /* The guess is typed, so it goes above the map where the keyboard cannot cover it. */
     .container.name-all-mode .globe-side-panel { order: -1; }
     .container.name-all-mode .map-container { min-height: 0; }
+    /* Every row here comes out of the globe's height, and Give Up is one press of Back away. */
+    .keyboard-up .container.name-all-mode .controls { display: none; }
+    .keyboard-up .container.name-all-mode .question-container { padding: 6px 10px; }
+    .keyboard-up .feedback:empty { display: none; }
 
     /* ---- Fingers ---- */
     .container:not(.sb-full-map) .options-grid,
@@ -5349,6 +5356,7 @@ g.ms-story { pointer-events: none; }
     .option-btn { min-height: 52px; padding: 8px 10px; font-size: 0.95rem; overflow-wrap: anywhere; }
     .sb-pick-btn, .sb-picker-list .option-btn.sb-pick-btn { min-height: 40px; padding: 6px 14px; font-size: 0.92rem; }
     .scope-btn, .explore-reset { min-height: 40px; }
+    .feedback .control-btn { min-height: 44px; padding: 6px 14px; font: inherit; }
     .settings-close { min-width: 44px; min-height: 44px; }
     /* Below 16px an iPhone zooms the page in when the box takes focus, and never zooms back. */
     input[type="text"], input[type="search"], input:not([type]), select, textarea { font-size: 16px !important; }
@@ -5408,6 +5416,7 @@ g.ms-story { pointer-events: none; }
 /* On its side: the map on the left, the question and the controls down the right. */
 @media (max-height: 500px) and (max-width: 1024px) and (orientation: landscape) {
     .top-bar { margin-bottom: 4px; }
+    .keyboard-up .top-bar, .keyboard-up #app-tools { display: none; }
     #mode-buttons { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
     .container:not(.explore-overlay-layout):not(.sb-full-map) .globe-layout { flex-direction: row; }

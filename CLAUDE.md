@@ -170,6 +170,12 @@ controls to the right of the map.
   `LANDING_TILES`.
 * Tray pieces use `touch-action: pan-x` (`pan-y` in landscape): a swipe along the strip scrolls
   it and arrives as `pointercancel`, which must put the piece back and not count as a drop.
+* `trackKeyboard` sets `body.keyboard-up` and `--app-h` (the height above the keys) while a text
+  box has the on-screen keyboard open, so the globe stays whole. Don't swap it for the viewport
+  tag's `interactive-widget`: that also shrinks the media queries.
+* **`d3.pointer(event)` is NaN on a TouchEvent**, which has no `clientX`; pass it the Touch
+  (`event.touches[0]` / `changedTouches[0]`). d3.drag is `touchable(false)` on the map and the
+  `touch*.map` handlers in `setupGlobe` do the turning, panning, pinching and tapping.
 * Say `CLICK_WORD`, not "Click", in a prompt, and gate right-drag / hover / wheel advice on
   `TOUCH_FIRST`.
 
@@ -3872,7 +3878,7 @@ capitals-race, Free Explore, Mystery Flag, Identify and Flag Match.
 SVG uses `touch-action: none` and custom touch handlers:
 - **Single-finger drag** — rotates globe / pans flat maps (8px movement threshold to distinguish from taps)
 - **Pinch-to-zoom** — scales projection, clamped to `[initialScale, 2000]`
-- **Tap** — dispatches synthetic click for country selection (blocked after drag or pinch via `moved`/`wasPinch` flags)
+- **Tap** — dispatches one synthetic click and cancels the browser's own (blocked after a drag or pinch)
 
 ## Zoom Constraints
 
