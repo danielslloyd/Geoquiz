@@ -50,6 +50,13 @@
          being played, so they belong beside the palette in the corner rather than in the
          controls bar competing for space with the buttons a mode actually owns. -->
     <div id="app-tools">
+        <!-- Phones only (see "PHONE LAYOUT" in style.css): one button stands in for the mode
+             icons and the three tools beside it. The list is filled by setupPhoneChrome(). -->
+        <button id="menu-btn" class="app-tool" type="button" aria-haspopup="true"
+                aria-expanded="false" aria-controls="phone-menu" title="Menu" aria-label="Menu">
+            <span class="material-symbols-outlined">menu</span>
+        </button>
+        <div class="phone-menu hidden" id="phone-menu"></div>
         <!-- The palette button opens a menu rather than cycling a theme, because the theme is not
              the only thing here that decides how the map looks. Theme and map style are two
              independent axes — one picks the colours, the other picks how heavily the map is
@@ -282,12 +289,18 @@
             <button id="next-btn" class="btn" disabled>Next Question</button>
             <button id="give-up-btn" class="btn secondary">Give Up</button>
             <button id="restart-btn" class="btn secondary">Restart Game</button>
-            <button id="projection-toggle" class="btn secondary globe-only" title="Switch between globe and flat map">View: Globe</button>
-            <button id="gamma-lock-toggle" class="btn secondary globe-only" title="Toggle globe tilt lock">Tilt: Locked</button>
-            <button id="detail-toggle" class="btn secondary" title="Map detail level">Detail: Medium</button>
-            <button id="hint-outlines-toggle" class="btn secondary" title="Overlay country outlines on the globe (hint)" style="display:none">Outlines: Off</button>
-            <button id="map-colour-toggle" class="btn secondary" title="Colour the map so no two neighbours share a colour" style="display:none">Colours: Off</button>
-            <button id="share-btn" class="btn secondary" title="Copy a link to this mode / challenge a friend"><span class="material-symbols-outlined">share</span> Share</button>
+            <!-- Everything that is not the next move. `display: contents` on a desktop, so the
+                 buttons sit in the bar as they always did; on a phone it is the ⋯ menu. -->
+            <div class="controls-extra" id="controls-extra">
+                <button id="projection-toggle" class="btn secondary globe-only" title="Switch between globe and flat map">View: Globe</button>
+                <button id="gamma-lock-toggle" class="btn secondary globe-only" title="Toggle globe tilt lock">Tilt: Locked</button>
+                <button id="detail-toggle" class="btn secondary" title="Map detail level">Detail: Medium</button>
+                <button id="hint-outlines-toggle" class="btn secondary" title="Overlay country outlines on the globe (hint)" style="display:none">Outlines: Off</button>
+                <button id="map-colour-toggle" class="btn secondary" title="Colour the map so no two neighbours share a colour" style="display:none">Colours: Off</button>
+                <button id="share-btn" class="btn secondary" title="Copy a link to this mode / challenge a friend"><span class="material-symbols-outlined">share</span> Share</button>
+            </div>
+            <button id="controls-more" class="btn secondary" type="button" aria-haspopup="true"
+                    aria-expanded="false" aria-controls="controls-extra" aria-label="More options"><span class="material-symbols-outlined">more_horiz</span></button>
         </div>
 
         <!-- Settings pop-up: all tuning sliders live here (opened from the Settings button). -->

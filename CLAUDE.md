@@ -151,6 +151,28 @@ Dots are **rebuilt from scratch** by every `drawCountries()`, so anything painte
 - `DOT_PIXEL_THRESHOLD` (min dot px, 0–20) and `DOT_SPACING` (dot spacing) are exposed as live sliders in the **palette menu** (see below); `MEDIUM_SIMPLIFY_RETAIN` (20%) and `MIN_LAKE_DIAM_KM` (32 km) are locked constants, no longer sliders. The remaining tuning sliders live in a **Settings pop-up** (`#settings-overlay`, opened by `#settings-btn`), not inline in the controls bar; the `#spaceship-tuning` group inside it is shown only in spaceship mode. A **Gameplay** group holds `ANSWER_PAUSE_MS` (see Answer pacing, below).
 - The orbital `spaceship` view renders on its own **three.js** WebGL canvas (not D3/SVG) — see the `spaceship` row below.
 
+## Phone layout
+
+The last block in `style.css` ("PHONE LAYOUT") overrides every mode at once for
+`(max-width: 768px), (max-height: 500px) and (max-width: 1024px)`; the second half is a phone on
+its side. Every mode gets the same frame: top bar, map, a side panel that scrolls, and one row of
+controls pinned to the bottom. **The page never scrolls on a phone**, so Submit is always on
+screen, and anything tall belongs inside `#globe-side-panel`. Landscape puts the panel and the
+controls to the right of the map.
+
+* `.globe-layout` / `.globe-side-panel` are real boxes for ALL modes here, not only the
+  `globe-side-layout` ones. Free Explore and `sb-full-map` are left out: their panel floats.
+* Only Next / Give Up / Submit sit in the bar. The rest are in `#controls-extra`, which is
+  `display: contents` on a desktop and the ⋯ menu on a phone. **Put a new secondary button in
+  there.** `setupPhoneChrome` moves `#restart-btn` out into the bar when nothing else is showing,
+  since that is every mode that relabels it "Exit".
+* `#menu-btn` replaces the mode icons and the three app tools; its list is built from
+  `LANDING_TILES`.
+* Tray pieces use `touch-action: pan-x` (`pan-y` in landscape): a swipe along the strip scrolls
+  it and arrives as `pointercancel`, which must put the piece back and not count as a drop.
+* Say `CLICK_WORD`, not "Click", in a prompt, and gate right-drag / hover / wheel advice on
+  `TOUCH_FIRST`.
+
 ## Shape framing core
 
 A country's bounding box is only as tight as its most remote scrap of land, and several countries own a rock thousands of km from everything else — South Africa's Prince Edward Islands (0.02% of its area, 1400 km SE), Norway's Bouvet Island (Southern Ocean), Ecuador's Galápagos, mainland Netherlands vs Bonaire, France vs French Guiana. Fitting a silhouette to *that* box shrinks the country itself to an unreadable blob. `shapeFramingCore(feature)` returns only the polygon parts worth framing; the **full** geometry is still what gets drawn, so it acts as an invisible bounding box and excluded parts simply fall outside the viewport. Used by `renderCountryShapeIdQuestion` (both the `rotate` and the `fitExtent`) and by `computeShapeDescriptor` (so aspect/compactness describe the recognisable country, not its outlier-stretched box).
