@@ -28546,10 +28546,12 @@ const capTileUrl = (col, row) => `data/textures/earth-cap-c${col}-r${row}.jpg`;
 // All of NASA's own imagery here follows the CURRENT month (see the Blue Marble note above); only
 // the committed base sphere and the locally-built cap tiles are stuck at June, because those are
 // files on disk rather than requests.
-const nasaGlobeUrls = () => [ // tried in order — prefer 21600×10800, drop to 5400 if it won't decode
-    `${bmngDir(bmngNowMonth())}/world.${bmngStamp(bmngNowMonth())}.3x21600x10800.jpg`,
-    `${bmngDir(bmngNowMonth())}/world.${bmngStamp(bmngNowMonth())}.3x5400x2700.jpg`,
-];
+//
+// Touch devices only ever get the 5400: decoding and cropping the 21600 (~930 MB of pixels) runs
+// on the main thread and froze the page for seconds at the start of EVERY round, exactly when the
+// player is tapping the guess map, so the taps were lost.
+const nasaGlobeUrls = () => (TOUCH_FIRST ? ['5400x2700'] : ['21600x10800', '5400x2700']) // in order
+    .map(size => `${bmngDir(bmngNowMonth())}/world.${bmngStamp(bmngNowMonth())}.3x${size}.jpg`);
 const NASA_500M_URL = t =>
     `${bmngDir(bmngNowMonth())}/world.${bmngStamp(bmngNowMonth())}.3x21600x21600.${t}.jpg`;
 const NASA_500M_COLS = ['A', 'B', 'C', 'D'];            // 90° lon columns: A[-180,-90] … D[90,180]
