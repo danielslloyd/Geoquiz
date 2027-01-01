@@ -2446,6 +2446,11 @@ function setupGlobe() {
     svg.on('dragstart', (event) => event.preventDefault());
     svg.style('user-select', 'none');
     svg.on('pointerdown.clickslop', (event) => { svgPointerFrom = d3.pointer(event, svg.node()); });
+    // Pressing on the map takes the focus off the Name All box, and whatever is typed after
+    // turning the globe goes nowhere. Bound before d3.drag, which stops the mousedown dead.
+    svg.on('mousedown.keepfocus', (event) => {
+        if (document.activeElement && document.activeElement.id === 'name-all-input') event.preventDefault();
+    });
     const staticNow = () => isStaticMapMode(QUIZ_MODES[gameState.mode]);
     if (globeView && !spaceship) {
         const drag = d3.drag()
@@ -2520,6 +2525,7 @@ function setupGlobe() {
         }
 
         event.preventDefault();
+        stopCountryFocus();
 
         // Draw the Border is otherwise static, but a bounded zoom is genuinely useful there.
         if (QUIZ_MODES[gameState.mode] && QUIZ_MODES[gameState.mode].drawBorderMode) {
@@ -2657,6 +2663,7 @@ function setupGlobe() {
         if (gameState.scrollLocked || staticNow()) return;
         if (e.touches.length === 2) {
             e.preventDefault();
+            stopCountryFocus();
             touch.dist = touchDist(e.touches);
             touch.pinch = true;
         } else if (e.touches.length === 1) {
@@ -5620,8 +5627,7 @@ function highlightFoundCountry(countryName) {
         raiseHighlight(dots);
     }
 
-    // Smoothly zoom to the country
-    zoomAndRotateToCountry(countryName, 600);
+    focusNamedCountry(countryName);
 }
 
 // Update the found counter display
@@ -5664,6 +5670,7 @@ function checkNameAllComplete() {
 function handleNameAllGiveUp(timedOut) {
     gameState.nameAllGaveUp = true;
     stopNameAllTimer();
+    stopCountryFocus(); // labelMissedOnMap frames the misses itself
 
     // Hide input
     const inputContainer = document.getElementById('name-all-input-container');
@@ -7999,6 +8006,58 @@ function zoomAndRotateToCountry(countryName, duration = 800) {
     });
 }
 
+// ---- Name All: turn to the country just named and frame it ----
+const NAME_FOCUS_FILL = 0.3;       // the country's radius, as a share of the board's half-height
+const NAME_FOCUS_MAX_SCALE = 1200; // about 4x the whole globe: Malta still has Sicily and Tunisia round it
+
+// Where to look and how far in. Measured on the framing core, so France is France and not the
+// middle of the Atlantic between it and French Guiana.
+function countryFocus(countryName) {
+    const feats = (gameState.countries || []).filter(c => c.properties && c.properties.name === countryName);
+    const minScale = gameState.initialScale || 290;
+    if (!feats.length) {
+        const centre = getCountryCentroid(countryName);   // a dot with no polygon
+        return centre && { centre, scale: NAME_FOCUS_MAX_SCALE };
+    }
+    const core = shapeFramingCore(feats.reduce((a, b) => d3.geoArea(b) > d3.geoArea(a) ? b : a));
+    const centre = d3.geoCentroid(core);
+    let radius = 0;
+    featureParts(core).forEach(part => part[0].forEach(pt => {
+        radius = Math.max(radius, d3.geoDistance(centre, pt));
+    }));
+    const fit = NAME_FOCUS_FILL * height / 2 / Math.sin(Math.max(0.001, Math.min(radius, Math.PI / 2)));
+    return { centre, scale: Math.max(minScale, Math.min(NAME_FOCUS_MAX_SCALE, fit)) };
+}
+
+// Named, so that the next country typed replaces this one and a hand on the globe stops it
+// (stopCountryFocus) rather than the two writing rotations over each other.
+function focusNamedCountry(countryName, duration = 900) {
+    if (!isGlobeView()) return;
+    const to = countryFocus(countryName);
+    if (!to || !isFinite(to.centre[0])) return;
+    const proj = projection;
+    const from = proj.rotate();
+    // Over the on-screen keyboard there is only room for the whole globe.
+    const scaleTo = document.body.classList.contains('keyboard-up') ? (gameState.initialScale || 290) : to.scale;
+    const rotate = interpolateRotateShortest(from, [-to.centre[0], -to.centre[1], gammaLocked ? 0 : from[2]]);
+    const s0 = proj.scale();
+    d3.select(document.documentElement).transition('namefocus')
+        .duration(duration)
+        .tween('namefocus', () => t => {
+            if (projection !== proj) { stopCountryFocus(); return; } // the map was rebuilt under us
+            proj.rotate(rotate(t));
+            proj.scale(s0 * Math.pow(scaleTo / s0, t));   // geometric, so the zoom looks even
+            r_unconstrained = proj.rotate().slice();
+            g.select('circle').attr('r', proj.scale());
+            countriesGroup.selectAll('path').attr('d', path);
+            updateIslandMarkers();
+        });
+}
+
+function stopCountryFocus() {
+    d3.select(document.documentElement).interrupt('namefocus');
+}
+
 // Enhanced drag functions for interactive rotations (versor-based)
 let v0, r0, q0;
 let r_unconstrained = null;  // Track unconstrained rotation for quaternion continuity
@@ -8036,6 +8095,7 @@ function grabGlobe(p) {
     // Hand the globe over: any auto-spin still running (Odd One Out framing its four
     // candidates, say) would otherwise keep writing rotations underneath the drag.
     d3.select(document.documentElement).interrupt('oddspin');
+    stopCountryFocus();
 
     r0 = projection.rotate();
     v0 = versor.cartesian(projection.invert(p));

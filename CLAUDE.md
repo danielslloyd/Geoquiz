@@ -2640,6 +2640,17 @@ scatter evenly"), since a bias readout that always finds a bias is a horoscope. 
 playing ten rounds with a fixed 6° west / 3° north offset: it reports 596 km west and 332 km
 north, and 3° × 110.574 = 331.7.
 
+## Name All: the globe goes to what you named
+
+`focusNamedCountry` turns to the country and zooms until it fills about a third of the board
+(`NAME_FOCUS_FILL`), never past `NAME_FOCUS_MAX_SCALE`, so a small island keeps its surroundings,
+and never out past the whole globe. It is measured on `shapeFramingCore`. Globe view only; the flat
+map and the state maps stay put, and with a phone keyboard up it turns without zooming.
+
+It runs as the named transition `namefocus`: typing the next country replaces it, and a drag, wheel,
+pinch or Give Up stops it (`stopCountryFocus`). Pressing on the map does not take the focus off the
+text box (`mousedown.keepfocus`), so you can turn the globe and go on typing.
+
 ## Name All: practise what you missed
 
 The miss list was a column of names. Two things make it useful instead:
