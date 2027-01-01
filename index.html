@@ -303,6 +303,27 @@
                     aria-expanded="false" aria-controls="controls-extra" aria-label="More options"><span class="material-symbols-outlined">more_horiz</span></button>
         </div>
 
+        <!-- Final score, over the finished board (showGameOver). Closing it leaves the board to
+             look at; the Next button, relabelled See Results, opens it again. -->
+        <div class="settings-overlay game-over-overlay hidden" id="game-over-overlay">
+            <div class="settings-panel game-over-panel" id="game-over-panel" role="dialog" aria-modal="true"
+                 aria-labelledby="game-over-title" tabindex="-1">
+                <div class="settings-header">
+                    <h3 id="game-over-title">Game Over</h3>
+                    <button class="settings-close" id="game-over-close" type="button"
+                            title="Back to the board" aria-label="Close results">&times;</button>
+                </div>
+                <div class="settings-body">
+                    <div class="feedback" id="game-over-feedback"></div>
+                    <div class="game-over-actions">
+                        <button id="game-over-again" class="btn" type="button">Play Again</button>
+                        <button id="game-over-share" class="btn secondary" type="button">🏆 Challenge a friend</button>
+                        <button id="game-over-home" class="btn secondary" type="button">All Modes</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- Settings pop-up: all tuning sliders live here (opened from the Settings button). -->
         <div class="settings-overlay hidden" id="settings-overlay">
             <div class="settings-panel" role="dialog" aria-modal="true" aria-label="Settings">

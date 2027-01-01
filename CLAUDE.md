@@ -3839,7 +3839,7 @@ One constant, `ANSWER_PAUSE_MS` (default 1200ms, Settings ▸ Gameplay slider), 
 - `handleCountryClick(event, d)` — globe/map click handler; accepts `location` and `mystery-flag` question types
 - `handleCorrectAnswer(element, award = true)` — awards point (unless `award:false`, used to reveal-and-advance after a wrong pick without scoring it), auto-advances sub-questions after `ANSWER_PAUSE_MS`
 - `giveUp()` — reveals answer for current question; mode-specific early-return handlers at the top
-- `endGame()` — shows final score
+- `endGame()` — works out the final score and hands it to `showGameOver({title, html, tone, boardDone})`, a card over the finished board (`#game-over-overlay`). The last round stays drawn underneath; pass `boardDone` when the mode's finished board replaces it. Next, relabelled See Results, reopens the card
 - `showFindModeSelector()` — shows region picker for Find modes
 - `showIdentifyModeSelector()` — shows region picker for Identify mode
 - `startIdentifyMode(region)` — configures identify mode with a region's data then starts game

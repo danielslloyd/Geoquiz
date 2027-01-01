@@ -1666,6 +1666,7 @@ async function initGame() {
 
 // Start game with selected mode
 function startGameWithMode(mode) {
+    closeGameOver();
     // Reset all game state
     stopNameAllTimer(); // cancel any running name-all countdown before resetting state
     removeSpaceshipInset(); // clear the spaceship guess inset from any prior game
@@ -6406,6 +6407,7 @@ function showChallengeBanner(mode, score, max) {
 // classes, running timers) so a sub-selector opened from the in-game top bar doesn't leave
 // the previous mode showing behind it — notably the spaceship canvas when opening Places.
 function teardownActiveGame() {
+    closeGameOver();
     removeSunPathMode();
     removeSunMoonPanel();
     disposeOrbital();
@@ -8205,21 +8207,18 @@ versor.rotation = function(q) {
 function endGame() {
     // Stop globe spinning
     stopGlobeSpin();
+    clearAutoAdvance();
     gameState.ended = true;
 
     const modeConfig = QUIZ_MODES[gameState.mode];
 
     // Odd One Out: the traits were withheld all game, so the payoff is seeing all ten at once.
     if (modeConfig.oddOneOutMode) {
-        document.getElementById('question-text').innerHTML =
-            `Game Over — <strong>${gameState.score}/${gameState.totalQuestions}</strong>`;
-        clearMultipleChoice();
-        const feedback = document.getElementById('feedback');
-        feedback.innerHTML = oddOneOutSummaryHtml();
-        feedback.className = 'feedback';
-        document.getElementById('next-btn').disabled = true;
-        document.getElementById('give-up-btn').style.display = 'none';
-        appendChallengeButton(feedback);
+        showGameOver({
+            title: `Game Over — <strong>${gameState.score}/${gameState.totalQuestions}</strong>`,
+            html: oddOneOutSummaryHtml(),
+            tone: ''
+        });
         return;
     }
 
@@ -8229,32 +8228,25 @@ function endGame() {
         const spec = SB_QUIZZES[gameState.mode];
         const perRound = (modeConfig.sbEngine === 'fact' && !(spec && spec.speedBonus)) ? 1 : 10;
         const max = gameState.totalQuestions * perRound;
-        document.getElementById('question-text').innerHTML =
-            `Game Over — <strong>${gameState.score}/${max}</strong>`;
-        clearMultipleChoice();
-        const feedback = document.getElementById('feedback');
         const pct = max ? Math.round(gameState.score / max * 100) : 0;
         let line = `${pct}% — ${pct >= 80 ? 'excellent' : pct >= 60 ? 'solid' : pct >= 40 ? 'not bad' : 'room to grow'}.`;
         if (modeConfig.sbEngine === 'pinpoint') {
             const avg = Math.round((gameState.totalDistanceKm || 0) / gameState.totalQuestions);
             line += ` Average miss: <strong>${avg.toLocaleString()} km</strong>.`;
         }
-        feedback.innerHTML = line;
-        feedback.className = 'feedback ' + (pct >= 60 ? 'correct' : 'incorrect');
-        document.getElementById('next-btn').disabled = true;
-        document.getElementById('give-up-btn').style.display = 'none';
-        appendChallengeButton(feedback);
+        showGameOver({
+            title: `Game Over — <strong>${gameState.score}/${max}</strong>`,
+            html: line,
+            tone: pct >= 60 ? 'correct' : 'incorrect'
+        });
         return;
     }
 
     // Distance-scored modes (Find the Capital, Where Is My Spaceship?, Place the Countries).
     if (modeConfig.findCapitalMode || modeConfig.spaceshipMode) {
-        document.getElementById('question-text').innerHTML = 'Game Over!';
-        clearMultipleChoice();
         const unit = modeConfig.spaceshipMode ? 'locations' : 'capitals';
         const total = Math.round(gameState.totalDistanceKm || 0);
         const avg = Math.round((gameState.totalDistanceKm || 0) / gameState.totalQuestions);
-        const feedback = document.getElementById('feedback');
         let biasLine = '';
         if (modeConfig.findCapitalMode) {
             drawCapitalSummaryMap();
@@ -8268,27 +8260,30 @@ function endGame() {
                     : `<br><span style="font-size:.9em">No consistent direction to your misses — they scatter evenly around the answers.</span>`;
             }
         }
-        feedback.innerHTML = `Total distance: <strong>${total.toLocaleString()} km</strong> over ${gameState.totalQuestions} ${unit}<br>` +
+        const html = `Total distance: <strong>${total.toLocaleString()} km</strong> over ${gameState.totalQuestions} ${unit}<br>` +
             `Average: <strong>${avg.toLocaleString()} km</strong> per guess — ${capitalRating(avg)}` + biasLine;
-        feedback.className = 'feedback ' + (avg < 1000 ? 'correct' : 'incorrect');
-        document.getElementById('next-btn').disabled = true;
-        document.getElementById('give-up-btn').style.display = 'none';
-        appendChallengeButton(feedback);
+        showGameOver({
+            title: 'Game Over!',
+            html,
+            tone: avg < 1000 ? 'correct' : 'incorrect',
+            // Find the Capital has just drawn every guess on the map, which makes the last
+            // round's prompt beside it wrong; the spaceship's last round is still on screen.
+            boardDone: !!modeConfig.findCapitalMode
+        });
         return;
     }
 
     if (modeConfig.flagPlaceMode) {
-        document.getElementById('question-text').innerHTML = 'Flags complete!';
-        clearMultipleChoice();
         const total = gameState.flagTotal || 0;
         const misses = gameState.flagMisses || 0;
-        const feedback = document.getElementById('feedback');
-        feedback.innerHTML = `You matched <strong>${gameState.score}/${total}</strong> flags` +
+        const html = `You matched <strong>${gameState.score}/${total}</strong> flags` +
             ` with <strong>${misses}</strong> wrong drop${misses === 1 ? '' : 's'}.`;
-        feedback.className = 'feedback ' + (gameState.score === total ? 'correct' : 'incorrect');
-        document.getElementById('next-btn').disabled = true;
-        document.getElementById('give-up-btn').style.display = 'none';
-        appendChallengeButton(feedback);
+        showGameOver({
+            title: 'Flags complete!',
+            html,
+            tone: gameState.score === total ? 'correct' : 'incorrect',
+            boardDone: true
+        });
         return;
     }
 
@@ -8296,12 +8291,9 @@ function endGame() {
     // player got home themselves, against the clock and the misdrop count.
     if (modeConfig.statePuzzleMode) {
         stopPuzzleTimer();
-        document.getElementById('question-text').innerHTML = 'Puzzle complete!';
-        clearMultipleChoice();
         const total = gameState.puzzleTotal || 0;
         const secs = gameState.puzzleElapsed || 0;
         const misses = gameState.puzzleMisses || 0;
-        const feedback = document.getElementById('feedback');
 
         // Blind mode is distance-and-time scored, not pieces-placed, so it reports its own
         // numbers: points out of the theoretical max, plus the average miss.
@@ -8310,26 +8302,30 @@ function endGame() {
             const maxPts = total * PUZZLE_POINTS_PER_STATE;
             const pts = Math.round(gameState.puzzlePoints || 0);
             const avg = puzzleAvgErrorKm();
-            feedback.innerHTML =
+            const html =
                 `<strong>${pts}/${maxPts}</strong> points over ${done}/${total} ${modeConfig.itemLabelPlural || 'pieces'}` +
                 (avg == null ? '' : ` &nbsp;|&nbsp; average error <strong>${Math.round(avg).toLocaleString()} km</strong>`) +
                 ` &nbsp;|&nbsp; <strong>${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}</strong>` +
                 `<br>${puzzleBlindRating(avg, done, total)}`;
-            feedback.className = 'feedback ' + (avg != null && avg < 400 && done === total ? 'correct' : 'incorrect');
-            document.getElementById('next-btn').disabled = true;
-            document.getElementById('give-up-btn').style.display = 'none';
-            appendChallengeButton(feedback);
+            showGameOver({
+                title: 'Puzzle complete!',
+                html,
+                tone: avg != null && avg < 400 && done === total ? 'correct' : 'incorrect',
+                boardDone: true
+            });
             return;
         }
-        feedback.innerHTML =
+        const html =
             `You placed <strong>${gameState.score}/${total}</strong> ${modeConfig.itemLabelPlural || 'pieces'} in ` +
             `<strong>${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}</strong> ` +
             `with <strong>${misses}</strong> misdrop${misses === 1 ? '' : 's'} — ` +
             puzzleRating(secs, misses, total, gameState.score);
-        feedback.className = 'feedback ' + (gameState.score === total && misses <= total * 0.5 ? 'correct' : 'incorrect');
-        document.getElementById('next-btn').disabled = true;
-        document.getElementById('give-up-btn').style.display = 'none';
-        appendChallengeButton(feedback);
+        showGameOver({
+            title: 'Puzzle complete!',
+            html,
+            tone: gameState.score === total && misses <= total * 0.5 ? 'correct' : 'incorrect',
+            boardDone: true
+        });
         return;
     }
 
@@ -8337,32 +8333,53 @@ function endGame() {
     const maxScore = gameState.totalQuestions * maxSub;
     const percentage = Math.round((gameState.score / maxScore) * 100);
 
-    document.getElementById('question-text').innerHTML = 'Game Over!';
-    clearMultipleChoice();
-
-    const feedback = document.getElementById('feedback');
-    feedback.textContent = `You scored ${gameState.score}/${maxScore} (${percentage}%)`;
-    feedback.className = percentage >= 70 ? 'feedback correct' : 'feedback incorrect';
-
-    document.getElementById('next-btn').disabled = true;
-    appendChallengeButton(feedback);
+    showGameOver({
+        title: `Game Over — <strong>${gameState.score}/${maxScore}</strong>`,
+        html: `You scored ${percentage}%`,
+        tone: percentage >= 70 ? 'correct' : 'incorrect'
+    });
 }
 
-// Add a "Challenge a friend" button under the final-score feedback: copies a link that
-// carries this mode + score so the recipient sees a beat-my-score banner.
-function appendChallengeButton(feedback) {
-    if (!feedback) return;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'btn challenge-share-btn';
-    btn.textContent = '🏆 Challenge a friend';
-    btn.addEventListener('click', shareCurrentGame);
-    feedback.appendChild(document.createElement('br'));
-    feedback.appendChild(btn);
+// The final score is a card OVER the board rather than the board emptied out to hold one line of
+// text: the last round stays drawn underneath, and closing the card gives it back to look at.
+// `boardDone` is for the modes whose finished board replaces the last round (a completed puzzle,
+// every capital guess at once); their side panel keeps the summary, since it is that board's caption.
+function showGameOver({ title, html, tone, boardDone }) {
+    if (boardDone) {
+        clearMultipleChoice();
+        document.getElementById('question-text').innerHTML = title;
+        const feedback = document.getElementById('feedback');
+        feedback.innerHTML = html;
+        feedback.className = 'feedback ' + tone;
+    }
+    document.getElementById('game-over-title').innerHTML = title;
+    const body = document.getElementById('game-over-feedback');
+    body.innerHTML = html;
+    body.className = 'feedback ' + tone;
+
+    // Next is the way back in once the card is closed (its click handler checks `ended`).
+    const next = document.getElementById('next-btn');
+    next.textContent = 'See Results';
+    next.disabled = false;
+    next.style.display = 'inline-block';
+    document.getElementById('give-up-btn').style.display = 'none';
+    openGameOver();
+}
+
+function openGameOver() {
+    document.getElementById('game-over-overlay').classList.remove('hidden');
+    // The card itself, not one of its buttons: a game answered from the keyboard ends on an
+    // Enter, and a second one must not start the next game before the score has been read.
+    document.getElementById('game-over-panel').focus();
+}
+
+function closeGameOver() {
+    document.getElementById('game-over-overlay').classList.add('hidden');
 }
 
 // Restart game
 function restartGame() {
+    closeGameOver();
     // The three labs relabel this button "Exit" and then inherited the restart handler, so it
     // said Exit and rebuilt the mode instead — the one thing it must not do, since these have no
     // round to restart and no other way out.
@@ -8404,6 +8421,7 @@ function restartGame() {
 
 // Go back to home/mode selector
 function goHome() {
+    closeGameOver();
     d3.select('#globe').selectAll('*').remove();
     d3.select('#globe-world').selectAll('*').remove();
 
@@ -8783,6 +8801,7 @@ function setupEventListeners() {
 
     // Next button
     document.getElementById('next-btn').addEventListener('click', () => {
+        if (gameState.ended) { openGameOver(); return; }
         const mc = QUIZ_MODES[gameState.mode];
         // In Find-the-Capital, this button submits the guess before advancing.
         if (mc && mc.findCapitalMode && !gameState.capitalSubmitted) {
@@ -8816,6 +8835,15 @@ function setupEventListeners() {
 
     // Restart button
     document.getElementById('restart-btn').addEventListener('click', restartGame);
+
+    // The final-score card.
+    const gameOver = document.getElementById('game-over-overlay');
+    document.getElementById('game-over-again').addEventListener('click', restartGame);
+    document.getElementById('game-over-share').addEventListener('click', shareCurrentGame);
+    document.getElementById('game-over-home').addEventListener('click', goHome);
+    document.getElementById('game-over-close').addEventListener('click', closeGameOver);
+    gameOver.addEventListener('click', e => { if (e.target === gameOver) closeGameOver(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeGameOver(); });
 
     // Gamma lock toggle
     document.getElementById('gamma-lock-toggle').addEventListener('click', function() {

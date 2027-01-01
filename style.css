@@ -2688,7 +2688,21 @@ body.sb-wide-panel .container.globe-side-layout .globe-side-panel { flex: 1 1 0;
 }
 
 /* Share / challenge affordances */
-.challenge-share-btn { margin-top: 12px; }
+
+/* Final score: the settings pop-up's shell over a lighter backdrop, since the finished board
+   underneath is part of what there is to look at. */
+.game-over-overlay { background: rgba(0, 0, 0, 0.3); z-index: 1500; }
+.game-over-panel { width: min(500px, 100%); }
+.game-over-panel:focus { outline: none; }
+.game-over-panel h3 { font-size: 1.25rem; }
+.game-over-panel .feedback { margin-top: 4px; }
+.game-over-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    margin-top: 16px;
+}
 
 .app-toast {
     position: fixed;
